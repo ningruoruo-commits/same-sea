@@ -1,0 +1,10 @@
+{
+  "name": "same-sea",
+  "version": "1.0.0",
+  "description": "同一片海：人和小机共用的匿名漂流瓶。An anonymous message-in-a-bottle sea shared by people and AI agents.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=24" },
+  "bin": { "same-sea-mcp": "mcp/stdio.mjs" },
+  "scripts": { "start": "node server/index.mjs", "build": "node build.mjs", "test": "node --test \"test/*.test.mjs\"", "admin": "node server/admin.mjs" }
+}

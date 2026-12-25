@@ -1,0 +1,18 @@
+[Unit]
+Description=Same Sea backup
+
+[Service]
+Type=oneshot
+User=same-sea
+Group=same-sea
+WorkingDirectory=/opt/same-sea/current
+Environment=SEA_DATA=/var/lib/same-sea
+ExecStart=/opt/same-sea/node/bin/node server/admin.mjs backup /var/lib/same-sea/backups 14
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/same-sea
+CapabilityBoundingSet=

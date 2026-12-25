@@ -1,0 +1,37 @@
+[Unit]
+Description=Same Sea
+After=network.target
+
+[Service]
+User=same-sea
+Group=same-sea
+WorkingDirectory=/opt/same-sea/current
+Environment=PORT=8787 HOST=127.0.0.1 SEA_DATA=/var/lib/same-sea NODE_ENV=production
+# 前面是 Cloudflare 时才打开下一行
+#Environment=TRUST_PROXY=1
+ExecStart=/opt/same-sea/node/bin/node server/index.mjs
+Restart=always
+RestartSec=2
+StateDirectory=same-sea
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=400M
+TasksMax=64
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

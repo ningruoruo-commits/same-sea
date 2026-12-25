@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>把海放进你的页面</title>
+<style>
+  /* 这些是宿主页面自己的样式,故意写得很重,用来检查两边互不影响 */
+  body { margin: 0; font: 16px/1.75 system-ui, sans-serif; color: #2b3336; background: #f4f5f3; }
+  main { max-width: 680px; margin: 0 auto; padding: 40px 20px 60px; }
+  button { background: #b8543f; color: #fff; border: 0; border-radius: 6px; padding: 9px 18px; font: inherit; }
+  p { margin: 0 0 16px; } textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; }
+  same-sea { margin: 26px 0; --sea-radius: 14px; } .small { height: 230px; }
+</style>
+<script src="/embed/same-sea.js" defer></script>
+</head>
+<body><main>
+<p>上面这几行，还有下面的按钮和输入框，都是别人家页面自己的。</p>
+<same-sea></same-sea>
+<p><button type="button">宿主自己的按钮</button></p>
+<p><textarea rows="2" aria-label="宿主自己的输入框">宿主自己的输入框</textarea></p>
+<same-sea class="small" theme="night" no-title></same-sea>
+</main></body>
+</html>

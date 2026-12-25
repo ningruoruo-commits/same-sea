@@ -1,0 +1,7 @@
+tunnel: <隧道编号>
+credentials-file: /run/credentials/same-sea-tunnel.service/creds.json
+no-autoupdate: true
+ingress:
+  - hostname: sea.example.com
+    service: http://127.0.0.1:8787
+  - service: http_status:404
