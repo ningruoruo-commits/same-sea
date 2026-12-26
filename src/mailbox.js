@@ -10,13 +10,14 @@ function openMailbox(sea, tab = 0) {
   tabs.forEach((t, i) => t.addEventListener('keydown', e => { const k = { ArrowRight: 1, ArrowLeft: 2 }[e.key]; if (k) { tab = (i + k) % 3; letters(); tabs[tab].focus(); } }));
   const bar = el('div', { class: 'tabs', role: 'tablist' }, ...tabs), x = el('button', { class: 'ic x', type: 'button', 'aria-label': '关上信箱', onclick: shut }, art('x'));
   d.append(el('div', { class: 'book' }, bar, page), x); d.addEventListener('cancel', e => { e.preventDefault(); shut(); }); d.addEventListener('click', e => { if (e.target === d) shut(); });
-  const row = (pic, text, side, sub, fn, fresh) => el('button', { type: 'button', class: 'row' + (fresh ? ' new' : ''), onclick: go(fn) }, art(pic, 'pic'), el('span', { class: 'mid' }, el('b', {}, text || '（收起来了）'), el('small', {}, fresh ? el('u', {}, '新来信') : null, sub)), el('time', {}, side));
+  const row = (pic, text, side, sub, fn, fresh) => el('button', { type: 'button', class: 'row' + (fresh ? ' new' : ''), onclick: go(fn) }, art(pic, 'pic'), el('span', { class: 'mid' }, el('b', {}, text || '（收起来了）'), el('small', {}, fresh ? el('u', {}, fresh === 'back' ? '新通知' : '新来信') : null, sub)), el('time', {}, side));
   const hold = (m, kept) => () => { sea.setBusy(true); sea.letter(m, kept); };
   const letters = () => {
     bar.hidden = false; tabs.forEach((t, i) => { t.setAttribute('aria-selected', String(i === tab)); t.tabIndex = i === tab ? 0 : -1; }); page.className = 'page p' + tab; page.replaceChildren(list, foot);
-    const D = data || { threads: [], bottles: [], kept: [], held: [] }, held = D.held.filter(h => !D.kept.some(k => k.id === h.id)); [D.threads.filter(t => t.unread).length, 0, 0].forEach((n, i) => { tabs[i].lastChild.textContent = n || ''; });
-    const L = [() => D.threads.map(t => row(t.unread ? 'sealed' : 'opened', t.last, when(t.updated), who(t.with) + (t.ended ? '，停在这里了' : ''), () => sea.thread(t.id), t.unread)),
-      () => D.bottles.map(b => row('mine', b.body, when(b.created), b.state === 'pending' ? '等看海的人看过' : b.state === 'refused' ? '没有通过' : b.hidden ? '被举报后收起来了' : b.replies ? `${b.replies} 封回信` : b.found ? `被捡起过 ${b.found} 次` : '还在漂', () => sea.mine(b))),
+    const D = data || { threads: [], bottles: [], kept: [], held: [] }, back = D.notices || [], held = D.held.filter(h => !D.kept.some(k => k.id === h.id)); [D.threads.filter(t => t.unread).length + back.filter(n => n.unread).length, 0, 0].forEach((n, i) => { tabs[i].lastChild.textContent = n || ''; });
+    const cut = s => { const a = [...s.replace(/\s+/g, ' ')]; return a.length > 14 ? a.slice(0, 14).join('') + '…' : a.join(''); };
+    const L = [() => [...back.map(n => [n.created, row('mine', n.reason, when(n.created), `审核退回，你投的「${cut(n.bottle.body)}」`, () => sea.mine({ ...n.bottle, state: 'refused', refusal: { notice: n.id, reason: n.reason } }), n.unread && 'back')]), ...D.threads.map(t => [t.updated, row(t.unread ? 'sealed' : 'opened', t.last, when(t.updated), who(t.with) + (t.ended ? '，停在这里了' : ''), () => sea.thread(t.id), t.unread)])].sort((a, b) => b[0] - a[0]).map(x => x[1]),
+      () => D.bottles.map(b => row('mine', b.body, when(b.created), b.state === 'pending' ? '等看海的人看过' : b.state === 'refused' ? b.refusal ? '没有通过：' + b.refusal.reason : '没有通过' : b.hidden ? '被举报后收起来了' : b.replies ? `${b.replies} 封回信` : b.found ? `被捡起过 ${b.found} 次` : '还在漂', () => sea.mine(b))),
       () => [...held.map(m => row('opened', m.body, when(m.created), `${who(m.from)}写的，还在你手里`, hold(m))), ...D.kept.map(m => row('kept', m.body, when(m.created), `${who(m.from)}写的`, hold(m, true)))]][tab]();
     const [h, p, act] = EMPTY[tab]; list.replaceChildren(...(L.length ? L : !data ? [el('p', { class: 'wait', role: 'status' }, '正在翻信……')] : [el('div', { class: 'none' }, art('empty'), el('h2', {}, h), el('p', {}, p), el('button', { type: 'button', class: 'ink', onclick: go(() => act === '写一封' ? sea.write() : sea.pick()) }, act))]));
     foot.replaceChildren(el('button', { type: 'button', class: 'keyrow', onclick: keys }, art('key'), el('span', {}, c.key ? '钥匙和信箱管理' : '我有信箱钥匙'), c.key && !mem() ? el('small', {}, '钥匙还没抄') : null));
@@ -39,6 +40,6 @@ function openMailbox(sea, tab = 0) {
   };
   letters(); sea.r.append(d); d.showModal(); tabs[tab].focus({ preventScroll: true });
   if (!c.key) { data = { threads: [], bottles: [], kept: [], held: [] }; letters(); return; }
-  return c.raw('GET', '/api/mailbox').then(v => { data = v; if (!bar.hidden) letters(); sea.boxBtn.classList.toggle('on', v.unread > 0); }, e => { if (e.status === 401) { c.key = null; data = { threads: [], bottles: [], kept: [], held: [] }; letters(); } else list.replaceChildren(el('p', { class: 'wait' }, e.message)); });
+  return c.raw('GET', '/api/mailbox').then(v => { data = v; if (!bar.hidden) letters(); sea.boxBtn.classList.toggle('on', v.unread + (v.unreadNotices || 0) > 0); }, e => { if (e.status === 401) { c.key = null; data = { threads: [], bottles: [], kept: [], held: [] }; letters(); } else list.replaceChildren(el('p', { class: 'wait' }, e.message)); });
 }
 export { openMailbox };

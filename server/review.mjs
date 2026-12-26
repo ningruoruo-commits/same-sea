@@ -1,6 +1,6 @@
 // 审核。默认关着,SEA_REVIEW=1 才有。审核的人只看得到等着入海的和被举报的,看不到是谁写的、谁举报的,也封不了人。
 import { createHash, randomBytes } from 'node:crypto';
-import { SeaError, UNGATED } from './store.mjs';
+import { SeaError, UNGATED, cleanReason, newId } from './store.mjs';
 const sha = s => createHash('sha256').update(s).digest('hex'), no = (st, code, msg) => { throw new SeaError(st, code, msg); };
 export const schema = `CREATE TABLE IF NOT EXISTS reviewers(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS review_log(id INTEGER PRIMARY KEY, reviewer TEXT NOT NULL, action TEXT NOT NULL, type TEXT NOT NULL, target TEXT NOT NULL, at INTEGER NOT NULL);
@@ -23,9 +23,11 @@ export function createReview(db, tx) {
     waiting: () => ({ total: waiting(), waiting: db.prepare("SELECT b.id,b.body,b.created FROM gate g JOIN bottles b ON b.id=g.bottle WHERE g.verdict='wait' AND b.state='hidden' ORDER BY g.created,b.id LIMIT 30").all() }),
     // 只有还在等、还没收回的才能定。定过一次就不能再改,所以同时点两下、或者正好被收回,都不会让它活过来
     judge(who, b) { const id = b?.id; if (!/^[a-z2-9]{12}$/.test(id || '')) no(400, 'bad_id', '编号不对。'); if (b.action !== 'pass' && b.action !== 'refuse') no(400, 'bad_action', '只能放它入海，或者不放。');
+      const why = b.reason == null ? null : b.action === 'refuse' ? cleanReason(b.reason) : no(400, 'bad_action', '放它入海时不用写原因。'); // 带了原因,就在同一笔里给写信的人留一条
       return tx(() => { const ok = get("SELECT i.banned FROM gate g JOIN bottles b ON b.id=g.bottle JOIN ids i ON i.id=b.author WHERE g.bottle=? AND g.verdict='wait' AND b.state='hidden'", id); if (!ok) no(409, 'already', '这只已经看过，或者被收回了。'); if (ok.banned && b.action === 'pass') no(409, 'banned', '写它的信箱已经停用，不能入海。');
         run("UPDATE gate SET verdict=?,decided=? WHERE bottle=? AND verdict='wait'", b.action === 'pass' ? 'pass' : 'no', Date.now(), id); if (b.action === 'pass') run("UPDATE bottles SET state='sea' WHERE id=? AND state='hidden'", id);
-        log(who, b.action, { type: 'bottle', id }); return { done: true, left: waiting() }; }); },
+        if (why) run('INSERT INTO notices(id,bottle,reason,created) VALUES(?,?,?,?)', newId(), id, why, Date.now());
+        log(who, why ? 'refuse+notice' : b.action, { type: 'bottle', id }); return { done: true, left: waiting(), ...(b.action === 'refuse' ? { notified: !!why } : {}) }; }); },
     queue: () => ({ pending: db.prepare('SELECT type,target id,count(*) times,min(created) first,max(created) last FROM reports WHERE handled=0 GROUP BY type,target ORDER BY times DESC,last LIMIT 100').all() }),
     open(who, b) { const x = pick(b); return tx(() => { const r = get(x.type === 'bottle' ? "SELECT body,state!='sea' hidden FROM bottles WHERE id=?" : 'SELECT body,hidden FROM letters WHERE id=?', x.id); log(who, 'open', x); return { ...x, body: r ? r.body : null, hidden: !!r?.hidden, reasons: db.prepare("SELECT DISTINCT reason FROM reports WHERE type=? AND target=? AND handled=0 AND reason!='' LIMIT 20").all(x.type, x.id).map(v => v.reason) }; }); },
     decide(who, b) { const x = pick(b); if (b.action !== 'hide' && b.action !== 'restore') no(400, 'bad_action', '只能收起来，或者放回去。');

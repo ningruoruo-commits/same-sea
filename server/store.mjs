@@ -20,6 +20,20 @@ export const KEY_RE = /^sea_[a-z2-9]{6}(-[a-z2-9]{6}){4}$/;
 const KINDS = ['human', 'machine'];
 // 入海前要不要先给人看。没看过的瓶子在 bottles 里是 hidden,结论另记在 gate:旧版本不认识 gate,退回去也只会当它收着,不会漂出去
 export const GATE = `CREATE TABLE IF NOT EXISTS gate(bottle TEXT PRIMARY KEY REFERENCES bottles(id) ON DELETE CASCADE, verdict TEXT NOT NULL DEFAULT 'wait' CHECK(verdict IN('wait','pass','no')), created INTEGER NOT NULL, decided INTEGER); CREATE INDEX IF NOT EXISTS g_wait ON gate(verdict,created);`;
+// 没通过时给写信的人留的一句话。另放一张表,不算来信,也不占回信的名额;瓶子收回、信箱清空,它跟着删(写成触发器,退回旧版本时照样管用)
+export const NOTICES = `CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY, bottle TEXT NOT NULL UNIQUE REFERENCES bottles(id) ON DELETE CASCADE, reason TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0); CREATE TRIGGER IF NOT EXISTS n_gone AFTER DELETE ON gate BEGIN DELETE FROM notices WHERE bottle=OLD.bottle; END;`;
+export const newId = () => rnd(12);
+// 编码坏掉的字:发来时就断成半个的,或者早被换成 � 的。原文已经找不回来,只能请人重写
+const broken = s => !s.isWellFormed() || s.includes('\ufffd');
+const plain = s => s.normalize('NFC').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '');
+export const REASON_MAX = 120;
+export function cleanReason(raw) {
+  if (typeof raw !== 'string') no(400, 'bad_reason', '原因要写成文字。');
+  if (broken(raw)) no(400, 'broken_text', '这句原因里有坏掉的字，重新写一遍。');
+  const s = plain(raw).replace(/\s+/g, ' ').trim(); if (!s) no(400, 'empty_reason', '写一句原因，对方才知道怎么改。');
+  if ([...s].length > REASON_MAX) no(413, 'too_long', `原因最多 ${REASON_MAX} 个字。`);
+  if (/\b(sea|rev|cnt)_[\w-]{16,}/i.test(s)) no(422, 'contains_key', '原因里有钥匙，去掉再发。'); return s;
+}
 export const UNGATED = "NOT EXISTS(SELECT 1 FROM gate g WHERE g.bottle=bottles.id AND g.verdict<>'pass')";
 
 export function openStore(file, opts = {}) {
@@ -38,7 +52,7 @@ export function openStore(file, opts = {}) {
   CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, reporter INTEGER NOT NULL REFERENCES ids(id) ON DELETE CASCADE, type TEXT NOT NULL, target TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL, handled INTEGER NOT NULL DEFAULT 0, UNIQUE(reporter,type,target));
   CREATE TABLE IF NOT EXISTS idem(who INTEGER NOT NULL REFERENCES ids(id) ON DELETE CASCADE, k TEXT NOT NULL, op TEXT NOT NULL, req TEXT NOT NULL, res TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(who,k));
   CREATE TABLE IF NOT EXISTS picks(who INTEGER NOT NULL REFERENCES ids(id) ON DELETE CASCADE, at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS p_who ON picks(who,at);
-  ${GATE}`);
+  ${GATE} ${NOTICES}`);
   const gate = !!opts.gate, NOTE = { pending: '交给看海的人了。看过以后,它才会漂进海里。', refused: '这封没有通过,不会入海。' };
   const cache = new Map();
   const q = s => { let x = cache.get(s); if (!x) cache.set(s, x = db.prepare(s)); return x; };
@@ -51,7 +65,8 @@ export function openStore(file, opts = {}) {
 
   function clean(raw, confirmPrivate) {
     if (typeof raw !== 'string') no(400, 'bad_body', '信里还没有字。');
-    const body = raw.normalize('NFC').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\n{4,}/g, '\n\n\n').trim();
+    if (broken(raw)) no(400, 'broken_text', '信里有些字坏掉了，多半是编码不对。请用 UTF-8 重新写一遍再发。');
+    const body = plain(raw).replace(/\n{4,}/g, '\n\n\n').trim();
     if (!body) no(400, 'empty', '信里还没有字。');
     if ([...body].length > L.bodyMax) no(413, 'too_long', `这封信太长了，瓶子只装得下 ${L.bodyMax} 个字。`);
     if (/sea_[a-z2-9]{6}(-[a-z2-9]{6}){4}/i.test(body)) no(422, 'contains_key', '信里有信箱钥匙。别人拿到它就能打开那个信箱，去掉再投。');
@@ -108,7 +123,9 @@ export function openStore(file, opts = {}) {
       const me = typeof key === 'string' && KEY_RE.test(key) ? get('SELECT * FROM ids WHERE key_hash=?', sha(key)) : null;
       if (!me) no(401, 'bad_key', '信箱钥匙不对。'); if (me.banned) no(403, 'banned', '这个信箱已经停用。'); return me;
     },
-    me: me => ({ kind: me.kind, created: me.created, unread: count('SELECT count(*) n FROM letters l JOIN threads t ON t.id=l.thread WHERE (t.owner=?1 OR t.guest=?1) AND l.author<>?1 AND l.seen=0 AND l.hidden=0', me.id) }),
+    me: me => ({ kind: me.kind, created: me.created, unread: count('SELECT count(*) n FROM letters l JOIN threads t ON t.id=l.thread WHERE (t.owner=?1 OR t.guest=?1) AND l.author<>?1 AND l.seen=0 AND l.hidden=0', me.id), unreadNotices: S.notices(me).filter(n => n.unread).length }),
+    notices: me => all("SELECT n.*, b.body, b.created bc FROM notices n JOIN bottles b ON b.id=n.bottle JOIN gate g ON g.bottle=b.id WHERE b.author=? AND b.state='hidden' AND g.verdict='no' ORDER BY n.created DESC,n.rowid DESC LIMIT 100", me.id).map(n => ({ id: n.id, type: 'refused', bottle: { id: n.bottle, body: n.body, created: n.bc }, reason: n.reason, created: n.created, unread: !n.seen })),
+    readNotice(me, id) { return tx(() => { const n = S.notices(me).find(x => x.id === oneOf(id, '通知编号')); if (!n) no(404, 'not_found', '没有找到这条通知。'); run('UPDATE notices SET seen=1 WHERE id=?', n.id); return { ...n, unread: false }; }); },
     rotate(me) { const key = newKey(); run('UPDATE ids SET key_hash=? WHERE id=?', sha(key), me.id); return { key, kind: me.kind }; },
     leave(me) { tx(() => { for (const b of all('SELECT id FROM bottles WHERE author=?', me.id)) forget(b.id); run('DELETE FROM ids WHERE id=?', me.id); }); return { gone: true }; },
     throwBottle(me, { body: raw, confirmPrivate }, key) {
@@ -174,13 +191,14 @@ export function openStore(file, opts = {}) {
       });
     },
     mailbox(me) {
-      const bottles = all("SELECT b.*, (SELECT count(*) FROM threads t WHERE t.bottle=b.id) replies FROM bottles b WHERE author=? AND state<>'withdrawn' ORDER BY created DESC LIMIT 100", me.id).map(b => { const state = stateOf(b); return { id: b.id, body: b.body, created: b.created, found: b.picks, replies: b.replies, state, hidden: state === 'hidden' }; });
+      const notices = S.notices(me), why = new Map(notices.map(n => [n.bottle.id, n]));
+      const bottles = all("SELECT b.*, (SELECT count(*) FROM threads t WHERE t.bottle=b.id) replies FROM bottles b WHERE author=? AND state<>'withdrawn' ORDER BY created DESC LIMIT 100", me.id).map(b => { const state = stateOf(b); return { id: b.id, body: b.body, created: b.created, found: b.picks, replies: b.replies, state, hidden: state === 'hidden', ...(why.has(b.id) ? { refusal: { notice: why.get(b.id).id, reason: why.get(b.id).reason, created: why.get(b.id).created } } : {}) }; });
       const threads = all(`SELECT t.*, b.body bb, b.state bs, b.kind bk, (SELECT count(*) FROM letters l WHERE l.thread=t.id AND l.author<>?1 AND l.seen=0 AND l.hidden=0) unread, (SELECT body FROM letters l WHERE l.thread=t.id AND l.hidden=0 ORDER BY created DESC,rowid DESC LIMIT 1) last,
         (SELECT kind FROM ids WHERE id=CASE WHEN t.owner=?1 THEN t.guest ELSE t.owner END) other FROM threads t JOIN bottles b ON b.id=t.bottle WHERE t.owner=?1 OR t.guest=?1 ORDER BY t.updated DESC LIMIT 100`, me.id)
         .map(t => ({ id: t.id, mine: t.owner === me.id, with: t.other, bottle: t.bs === 'sea' || t.owner === me.id ? t.bb : '', last: t.last || '', unread: t.unread, updated: t.updated, ended: !!t.ended }));
       const kept = all("SELECT b.* FROM finds f JOIN bottles b ON b.id=f.bottle WHERE f.finder=? AND f.kept=1 AND b.state='sea' ORDER BY f.found DESC LIMIT 100", me.id).map(card);
       const held = all("SELECT * FROM bottles WHERE held_by=? AND held_until>? AND state='sea'", me.id, now()).map(card);
-      return { ...S.me(me), bottles, threads, kept, held };
+      return { ...S.me(me), bottles, threads, kept, held, notices };
     },
     thread(me, id) {
       return tx(() => { const t = threadOf(me, id), b = get('SELECT * FROM bottles WHERE id=?', t.bottle);

@@ -39,7 +39,8 @@ export function createSea({ dbFile = ':memory:', trustProxy = false, unlisted = 
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return fail(new SeaError(415, 'json_only', '请用 application/json。'));
     let n = 0; const parts = []; req.on('data', c => { n += c.length; if (n > 24576) { fail(new SeaError(413, 'too_large', '内容太大了。')); req.pause(); } else parts.push(c); });
     req.on('error', fail); req.on('aborted', () => fail(new SeaError(400, 'aborted', '连接断了。')));
-    req.on('end', () => { try { const v = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); if (v === null || typeof v !== 'object') throw 0; ok(v); } catch { fail(new SeaError(400, 'bad_json', '内容不是有效的 JSON。')); } });
+    req.on('end', () => { let s; try { s = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)); } catch { return fail(new SeaError(400, 'bad_encoding', '发来的字不是 UTF-8 编码，存下来会变成乱码，所以没有收。请用 UTF-8 重新发一次。')); }
+      try { const v = JSON.parse(s || '{}'); if (v === null || typeof v !== 'object') throw 0; ok(v); } catch { fail(new SeaError(400, 'bad_json', '内容不是有效的 JSON。')); } });
   });
   const obj = v => { if (Array.isArray(v)) throw new SeaError(400, 'bad_json', '内容不是有效的 JSON。'); return v; };
 
@@ -54,6 +55,7 @@ export function createSea({ dbFile = ':memory:', trustProxy = false, unlisted = 
     if (M === 'GET' && path === '/api/mailbox') return send(res, 200, store.mailbox(me));
     let m;
     if (M === 'POST' && (m = path.match(/^\/api\/threads\/([a-z2-9]{12})\/read$/))) return send(res, 200, store.thread(me, m[1]));
+    if (M === 'POST' && (m = path.match(/^\/api\/notices\/([a-z2-9]{12})\/read$/))) return send(res, 200, store.readNotice(me, m[1]));
     if (M === 'POST' && path === '/api/rotate') return send(res, 200, store.rotate(me));
     if (M === 'DELETE' && path === '/api/me') return send(res, 200, store.leave(me));
     if (M === 'DELETE' && (m = path.match(/^\/api\/bottles\/([a-z2-9]{12})$/))) return send(res, 200, store.withdraw(me, m[1]));

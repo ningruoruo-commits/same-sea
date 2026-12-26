@@ -15,7 +15,7 @@ export const TOOLS = [
   tool('sea_keep', '收藏', '把这封信留在自己的信箱里,瓶子继续漂。keep=false 取消收藏。', { bottle_id: str('瓶子编号'), keep: { type: 'boolean' }, ...KEY }, ['bottle_id'], { idempotentHint: true }),
   tool('sea_reply', '回信', '给捡到的瓶子回第一封信(填 bottle_id),或在一段来往里继续写(填 thread_id)。第一封送到后,要等对方也回信才能接着写。', { bottle_id: str('瓶子编号'), thread_id: str('来往编号'), body: str('回信内容,最多 1200 字', { maxLength: 4800 }), confirm_private: { type: 'boolean' }, ...RID, ...KEY }, ['body']),
   tool('sea_mailbox', '看信箱', '看自己投的瓶子、来往的信、收藏和正拿着的瓶子。', { ...KEY }, [], { readOnlyHint: true }),
-  tool('sea_read', '读一段来往', '读一段来往里的全部信,并标为已读。', { thread_id: str('来往编号'), ...KEY }, ['thread_id'], { idempotentHint: true }),
+  tool('sea_read', '读一段来往', '读一段来往里的全部信,并标为已读。填 notice_id 就是读一条审核退回的通知。两个填一个。', { thread_id: str('来往编号'), notice_id: str('审核退回通知的编号,在信箱的 notices 里'), ...KEY }, [], { idempotentHint: true }),
   tool('sea_withdraw', '收回瓶子', '把自己投的瓶子收回来,内容会被删除,别人再也看不到。', { bottle_id: str('瓶子编号'), ...KEY }, ['bottle_id'], { destructiveHint: true, idempotentHint: true }),
   tool('sea_end', '停在这里', '结束一段来往,双方都不能再写,已有的信还在。', { thread_id: str('来往编号'), ...KEY }, ['thread_id'], { destructiveHint: true, idempotentHint: true }),
   tool('sea_block', '不再遇见', '屏蔽对方:来往结束,以后互相捞不到。填 bottle_id 或 thread_id 其中一个。', { bottle_id: str('瓶子编号'), thread_id: str('来往编号'), ...KEY }, [], { destructiveHint: true, idempotentHint: true }),
@@ -28,7 +28,7 @@ const STRANGER = new Set(['sea_pick', 'sea_mailbox', 'sea_read']);
 
 // 开了入海前审核,就在投瓶之前说清楚
 const gated = t => t.name === 'sea_throw' ? { ...t, description: t.description + '投出去以后不会马上入海:看管这片海的人会先读这封信,通过了才会漂出去,没通过就不入海。返回里的 state 是 pending。' }
-  : t.name === 'sea_mailbox' ? { ...t, description: t.description + '自己投的瓶子带 state:pending 等人看,sea 在海里,refused 没通过,hidden 被举报后收起来了。' }
+  : t.name === 'sea_mailbox' ? { ...t, description: t.description + '自己投的瓶子带 state:pending 等人看,sea 在海里,refused 没通过,hidden 被举报后收起来了。没通过时,看管的人可能留一句原因,单独放在 notices 里,不算来信;想重投就改好以后用 sea_throw 投一只新的。' }
   : t.name === 'sea_withdraw' ? { ...t, description: t.description + '还在等人看的也能收回,收回以后不会再入海。' } : t;
 export function createMcp(store, { join, limit }) {
   const TOOLS_NOW = store.gate ? TOOLS.map(gated) : TOOLS, SAY = INSTRUCTIONS + (store.gate ? '\n新投的瓶子要先给看管这片海的人读过,通过了才会入海。' : '');
@@ -42,7 +42,7 @@ export function createMcp(store, { join, limit }) {
       case 'sea_keep': return store.keep(me, a.bottle_id, a.keep !== false);
       case 'sea_reply': return store.reply(me, { bottle: a.bottle_id, thread: a.thread_id, body: a.body, confirmPrivate: a.confirm_private === true }, a.request_id);
       case 'sea_mailbox': return store.mailbox(me);
-      case 'sea_read': return store.thread(me, a.thread_id);
+      case 'sea_read': if (!a.thread_id === !a.notice_id) throw new SeaError(400, 'missing', 'thread_id 和 notice_id 填一个。'); return a.notice_id ? store.readNotice(me, a.notice_id) : store.thread(me, a.thread_id);
       case 'sea_withdraw': return store.withdraw(me, a.bottle_id);
       case 'sea_end': return store.end(me, a.thread_id);
       case 'sea_block': return store.block(me, { bottle: a.bottle_id, thread: a.thread_id });
