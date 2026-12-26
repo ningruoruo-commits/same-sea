@@ -4,7 +4,7 @@ const up = async o => { const sea = createSea(o); await new Promise(r => sea.ser
 test('审核入口:默认没有,开了要钥匙,只碰得到被举报的', async () => {
   const off = await up({}); assert.equal((await off.call('/review/api/queue')).status, 404); assert.equal((await fetch(off.base + '/review.html')).status, 404); await off.sea.close();
   const got = [], hook = createServer((q, r) => { let s = ''; q.on('data', c => s += c).on('end', () => { got.push(s); r.end('ok'); }); }); await new Promise(r => hook.listen(0, '127.0.0.1', r));
-  const { sea, base, call } = await up({ review: true, notify: 'http://127.0.0.1:' + hook.address().port }), s = sea.store, a = s.join('human').key, b = s.join('machine').key;
+  const { sea, base, call } = await up({ review: true, gate: false, notify: 'http://127.0.0.1:' + hook.address().port }), s = sea.store, a = s.join('human').key, b = s.join('machine').key;
   await call('/api/bottles', { body: '<img src=x onerror=alert(1)> 隔离测试甲' }, a); const other = s.throwBottle(s.auth(a), { body: '没被举报的那封' }, undefined);
   const id = s.db.prepare("SELECT id FROM bottles WHERE body LIKE '%测试甲'").get().id; s.db.prepare('INSERT INTO finds(finder,bottle,found) VALUES(?,?,?)').run(s.auth(b).id, id, Date.now());
   assert.equal((await call('/api/report', { bottle: id, reason: '测试理由' }, b)).status, 200);

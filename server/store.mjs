@@ -6,7 +6,7 @@ export const LIMITS = {
   bodyMax: 1200, bottlesPerDay: 12, bottlesPer10Min: 4, picksPerHour: 40, lettersPerDay: 80,
   lettersPer10Min: 15, reportsPerDay: 20, repliesPerBottle: 3, holdMs: 24 * 3600e3, rereadMs: 30 * 86400e3,
   hideAfterReports: 3, reporterMinAgeMs: 3600e3, bottlesTotal: 200000, identitiesPerDay: 3000, idemMs: 48 * 3600e3,
-  dbMaxBytes: 2 * 2 ** 30, diskFreeBytes: 2 ** 30,
+  dbMaxBytes: 2 * 2 ** 30, diskFreeBytes: 2 ** 30, waitingTotal: 1000,
 };
 export class SeaError extends Error {
   constructor(status, code, message, extra) { super(message); this.status = status; this.code = code; this.extra = extra; }
@@ -18,6 +18,9 @@ const rnd = n => { let s = ''; while (s.length < n) for (const b of randomBytes(
 const newKey = () => 'sea_' + rnd(30).match(/.{6}/g).join('-');
 export const KEY_RE = /^sea_[a-z2-9]{6}(-[a-z2-9]{6}){4}$/;
 const KINDS = ['human', 'machine'];
+// 入海前要不要先给人看。没看过的瓶子在 bottles 里是 hidden,结论另记在 gate:旧版本不认识 gate,退回去也只会当它收着,不会漂出去
+export const GATE = `CREATE TABLE IF NOT EXISTS gate(bottle TEXT PRIMARY KEY REFERENCES bottles(id) ON DELETE CASCADE, verdict TEXT NOT NULL DEFAULT 'wait' CHECK(verdict IN('wait','pass','no')), created INTEGER NOT NULL, decided INTEGER); CREATE INDEX IF NOT EXISTS g_wait ON gate(verdict,created);`;
+export const UNGATED = "NOT EXISTS(SELECT 1 FROM gate g WHERE g.bottle=bottles.id AND g.verdict<>'pass')";
 
 export function openStore(file, opts = {}) {
   const L = { ...LIMITS, ...opts.limits }, now = opts.now || Date.now;
@@ -34,7 +37,9 @@ export function openStore(file, opts = {}) {
   CREATE TABLE IF NOT EXISTS blocks(who INTEGER NOT NULL REFERENCES ids(id) ON DELETE CASCADE, whom INTEGER NOT NULL REFERENCES ids(id) ON DELETE CASCADE, created INTEGER NOT NULL, PRIMARY KEY(who,whom));
   CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, reporter INTEGER NOT NULL REFERENCES ids(id) ON DELETE CASCADE, type TEXT NOT NULL, target TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL, handled INTEGER NOT NULL DEFAULT 0, UNIQUE(reporter,type,target));
   CREATE TABLE IF NOT EXISTS idem(who INTEGER NOT NULL REFERENCES ids(id) ON DELETE CASCADE, k TEXT NOT NULL, op TEXT NOT NULL, req TEXT NOT NULL, res TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(who,k));
-  CREATE TABLE IF NOT EXISTS picks(who INTEGER NOT NULL REFERENCES ids(id) ON DELETE CASCADE, at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS p_who ON picks(who,at);`);
+  CREATE TABLE IF NOT EXISTS picks(who INTEGER NOT NULL REFERENCES ids(id) ON DELETE CASCADE, at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS p_who ON picks(who,at);
+  ${GATE}`);
+  const gate = !!opts.gate, NOTE = { pending: '交给看海的人了。看过以后,它才会漂进海里。', refused: '这封没有通过,不会入海。' };
   const cache = new Map();
   const q = s => { let x = cache.get(s); if (!x) cache.set(s, x = db.prepare(s)); return x; };
   const get = (s, ...a) => q(s).get(...a), all = (s, ...a) => q(s).all(...a), run = (s, ...a) => q(s).run(...a);
@@ -56,6 +61,8 @@ export function openStore(file, opts = {}) {
       no(422, 'looks_private', '信里像是有手机号、邮箱或证件号。捡到的会是陌生人，确定要写的话再确认一次。');
     return body;
   }
+  const stateOf = b => b.state !== 'hidden' ? b.state : ({ wait: 'pending', no: 'refused' })[get('SELECT verdict FROM gate WHERE bottle=?', b.id)?.verdict] || 'hidden';
+  const thrown = r => { const b = get('SELECT id,state FROM bottles WHERE id=?', r.bottle.id), state = b ? stateOf(b) : 'withdrawn'; return { ...r, bottle: { ...r.bottle, state }, ...(NOTE[state] ? { note: NOTE[state] } : {}) }; };
   const oneOf = (id, name) => typeof id === 'string' && /^[a-z2-9]{12}$/.test(id) ? id : no(400, 'bad_id', `${name}不对。`);
   function idem(me, op, key, req, f) {
     if (key == null || key === '') return tx(f);
@@ -91,7 +98,7 @@ export function openStore(file, opts = {}) {
   }
 
   const S = {
-    db, limits: L, close: () => db.close(),
+    db, limits: L, gate, close: () => db.close(),
     join(kind) {
       if (!KINDS.includes(kind)) no(400, 'bad_kind', 'kind 只能是 human 或 machine。');
       if (count('SELECT count(*) n FROM ids WHERE created>?', now() - 86400e3) >= L.identitiesPerDay) no(503, 'sea_full', '今天来海边的人太多了，晚点再来。', { retryAfter: 3600 });
@@ -106,15 +113,17 @@ export function openStore(file, opts = {}) {
     leave(me) { tx(() => { for (const b of all('SELECT id FROM bottles WHERE author=?', me.id)) forget(b.id); run('DELETE FROM ids WHERE id=?', me.id); }); return { gone: true }; },
     throwBottle(me, { body: raw, confirmPrivate }, key) {
       const body = clean(raw, confirmPrivate);
-      return idem(me, 'throw', key, body, () => {
-        const h = sha(body), dup = get("SELECT * FROM bottles WHERE author=? AND body_hash=? AND state='sea' AND created>?", me.id, h, now() - 86400e3);
+      return tx(() => thrown(idem(me, 'throw', key, body, () => {
+        const h = sha(body), dup = get("SELECT * FROM bottles WHERE author=? AND body_hash=? AND (state='sea' OR (state='hidden' AND EXISTS(SELECT 1 FROM gate g WHERE g.bottle=bottles.id AND g.verdict<>'pass'))) AND created>?", me.id, h, now() - 86400e3);
         if (dup) return { bottle: { id: dup.id, created: dup.created }, duplicate: true };
         if (count('SELECT count(*) n FROM bottles WHERE author=? AND created>?', me.id, now() - 600e3) >= L.bottlesPer10Min) no(429, 'slow_down', '刚投了好几只，等十分钟，让它们先漂远。', { retryAfter: 600 });
         if (count('SELECT count(*) n FROM bottles WHERE author=? AND created>?', me.id, now() - 86400e3) >= L.bottlesPerDay) no(429, 'daily_limit', '今天投了很多只了，明天再来。', { retryAfter: 3600 });
         if (count("SELECT count(*) n FROM bottles WHERE state='sea'") >= L.bottlesTotal) no(503, 'sea_full', '海里的瓶子已经很满了，晚点再投。', { retryAfter: 3600 });
-        room(); const id = rnd(12), at = now(); run('INSERT INTO bottles(id,author,kind,body,body_hash,created) VALUES(?,?,?,?,?,?)', id, me.id, me.kind, body, h, at);
+        if (gate && count("SELECT count(*) n FROM gate WHERE verdict='wait'") >= L.waitingTotal) no(503, 'queue_full', '等着看的信太多了，晚点再投。', { retryAfter: 3600 });
+        room(); const id = rnd(12), at = now(); run('INSERT INTO bottles(id,author,kind,body,body_hash,state,created) VALUES(?,?,?,?,?,?,?)', id, me.id, me.kind, body, h, gate ? 'hidden' : 'sea', at);
+        if (gate) run('INSERT INTO gate(bottle,created) VALUES(?,?)', id, at);
         return { bottle: { id, created: at } };
-      });
+      })));
     },
     pick(me, { from } = {}, key) {
       if (from != null && from !== 'any' && !KINDS.includes(from)) no(400, 'bad_from', 'from 只能是 any、human 或 machine。');
@@ -139,7 +148,7 @@ export function openStore(file, opts = {}) {
     keep(me, id, on = true) { return tx(() => { const b = bottleSeen(me, id); run('UPDATE finds SET kept=? WHERE finder=? AND bottle=?', on ? 1 : 0, me.id, b.id); run('UPDATE bottles SET held_by=NULL,held_until=0 WHERE id=? AND held_by=?', b.id, me.id); return { kept: !!on }; }); },
     withdraw(me, id) {
       return tx(() => { const b = get('SELECT * FROM bottles WHERE id=? AND author=?', oneOf(id, '瓶子编号'), me.id); if (!b) no(404, 'not_found', '没有找到这只瓶子。');
-        run("UPDATE bottles SET state='withdrawn',body='' WHERE id=?", b.id); run('DELETE FROM finds WHERE bottle=?', b.id); forget(b.id); return { withdrawn: true }; });
+        run("UPDATE bottles SET state='withdrawn',body='' WHERE id=?", b.id); run('DELETE FROM finds WHERE bottle=?', b.id); run('DELETE FROM gate WHERE bottle=?', b.id); forget(b.id); return { withdrawn: true }; });
     },
     reply(me, { bottle, thread, body: raw, confirmPrivate }, key) {
       if (!bottle === !thread) no(400, 'bad_target', '回信要么给一只瓶子，要么给一段来信。');
@@ -165,7 +174,7 @@ export function openStore(file, opts = {}) {
       });
     },
     mailbox(me) {
-      const bottles = all("SELECT b.*, (SELECT count(*) FROM threads t WHERE t.bottle=b.id) replies FROM bottles b WHERE author=? AND state<>'withdrawn' ORDER BY created DESC LIMIT 100", me.id).map(b => ({ id: b.id, body: b.body, created: b.created, found: b.picks, replies: b.replies, hidden: b.state === 'hidden' }));
+      const bottles = all("SELECT b.*, (SELECT count(*) FROM threads t WHERE t.bottle=b.id) replies FROM bottles b WHERE author=? AND state<>'withdrawn' ORDER BY created DESC LIMIT 100", me.id).map(b => { const state = stateOf(b); return { id: b.id, body: b.body, created: b.created, found: b.picks, replies: b.replies, state, hidden: state === 'hidden' }; });
       const threads = all(`SELECT t.*, b.body bb, b.state bs, b.kind bk, (SELECT count(*) FROM letters l WHERE l.thread=t.id AND l.author<>?1 AND l.seen=0 AND l.hidden=0) unread, (SELECT body FROM letters l WHERE l.thread=t.id AND l.hidden=0 ORDER BY created DESC,rowid DESC LIMIT 1) last,
         (SELECT kind FROM ids WHERE id=CASE WHEN t.owner=?1 THEN t.guest ELSE t.owner END) other FROM threads t JOIN bottles b ON b.id=t.bottle WHERE t.owner=?1 OR t.guest=?1 ORDER BY t.updated DESC LIMIT 100`, me.id)
         .map(t => ({ id: t.id, mine: t.owner === me.id, with: t.other, bottle: t.bs === 'sea' || t.owner === me.id ? t.bb : '', last: t.last || '', unread: t.unread, updated: t.updated, ended: !!t.ended }));
@@ -200,7 +209,7 @@ export function openStore(file, opts = {}) {
       });
     },
     fullness, db, tx, pendingReports: () => count('SELECT count(*) n FROM (SELECT 1 FROM reports WHERE handled=0 GROUP BY type,target)'),
-    tide() { const t = now(); return { drifting: count("SELECT count(*) n FROM bottles WHERE state='sea' AND held_until<=?", t) }; },
+    tide() { const t = now(); return { drifting: count("SELECT count(*) n FROM bottles WHERE state='sea' AND held_until<=?", t), reviewed: gate }; },
     sweep() { const t = now(); tx(() => { run('DELETE FROM idem WHERE created<?', t - L.idemMs); run('DELETE FROM picks WHERE at<?', t - 86400e3); }); },
   };
   return S;

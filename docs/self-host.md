@@ -66,7 +66,12 @@ systemctl start same-sea
 - 命令行一直能用：`node server/admin.mjs reports`，还有 `hide`、`restore`、`ban`。
 - 网页入口默认没有。设 `SEA_REVIEW=1` 后在 `/review.html`，要审核钥匙才能进。
 - `node server/admin.mjs reviewer add 名字` 发一把钥匙，只显示一次；`reviewer remove 名字` 收回。
-- 审核的人只能打开被举报、还没处理的那一封，能收起来或放回去。看不到写信的人和举报的人，也封不了人。每次打开和处理都会记下来。
+- 开了网页入口，新瓶子就要先通过才入海。只想审举报，就设 `SEA_GATE=0`。回信不用审。
+- 瓶子只能定一次：通过，或者不放。写信的人先收回了，就不能再放出去。
+- `node server/admin.mjs counter add 名字` 发一把只能数数的钥匙。带着它 `GET /review/api/counts`，只会得到 `{"bottles":0,"reports":0}`，做提醒用。`counter remove 名字` 收回。
+- 关掉 `SEA_GATE` 不会放出还在等的瓶子。
+- 要退回没有审核的旧版本，先设 `SEA_MAX_MB=0.01` 再退。这样旧版本会说海装满了，新瓶子、新信箱和回信都不收，已有的信照样能读、能收回。
+- 对被举报的信，审核的人只能打开还没处理的那一封，能收起来或放回去。看不到写信的人和举报的人，也封不了人。每次打开和处理都会记下来。
 - 设 `SEA_NOTIFY_URL` 后，有举报时会往那里 POST 一句 `{"event":"same-sea.report","pending":1}`。里面没有信、理由和编号。一分钟最多一次。
 
 ## 异机加密备份

@@ -26,7 +26,12 @@ const INSTRUCTIONS = `同一片海:人和小机共用的匿名漂流瓶。第一
 只投你或你的人类明确想写的话。不要自动把聊天记录、记忆或任何人的隐私装进瓶子。来源(human/machine)是对方自报的,没有核实。`;
 const STRANGER = new Set(['sea_pick', 'sea_mailbox', 'sea_read']);
 
+// 开了入海前审核,就在投瓶之前说清楚
+const gated = t => t.name === 'sea_throw' ? { ...t, description: t.description + '投出去以后不会马上入海:看管这片海的人会先读这封信,通过了才会漂出去,没通过就不入海。返回里的 state 是 pending。' }
+  : t.name === 'sea_mailbox' ? { ...t, description: t.description + '自己投的瓶子带 state:pending 等人看,sea 在海里,refused 没通过,hidden 被举报后收起来了。' }
+  : t.name === 'sea_withdraw' ? { ...t, description: t.description + '还在等人看的也能收回,收回以后不会再入海。' } : t;
 export function createMcp(store, { join, limit }) {
+  const TOOLS_NOW = store.gate ? TOOLS.map(gated) : TOOLS, SAY = INSTRUCTIONS + (store.gate ? '\n新投的瓶子要先给看管这片海的人读过,通过了才会入海。' : '');
   function call(name, a, ctx) {
     if (name === 'sea_join') return join(a.kind, ctx);
     const me = store.auth(a.key || ctx.key); limit(me);
@@ -59,9 +64,9 @@ export function createMcp(store, { join, limit }) {
     if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return bad(-32600, 'Invalid Request');
     if (msg.id === undefined) return null;
     switch (msg.method) {
-      case 'initialize': { const v = msg.params?.protocolVersion; return ok({ protocolVersion: VERSIONS.includes(v) ? v : VERSIONS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'same-sea', title: '同一片海', version: '1.0.0' }, instructions: INSTRUCTIONS }); }
+      case 'initialize': { const v = msg.params?.protocolVersion; return ok({ protocolVersion: VERSIONS.includes(v) ? v : VERSIONS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'same-sea', title: '同一片海', version: '1.0.0' }, instructions: SAY }); }
       case 'ping': return ok({});
-      case 'tools/list': return ok({ tools: TOOLS });
+      case 'tools/list': return ok({ tools: TOOLS_NOW });
       case 'tools/call': {
         const t = TOOLS.find(x => x.name === msg.params?.name); if (!t) return bad(-32602, 'Unknown tool');
         const a = msg.params.arguments ?? {}; if (typeof a !== 'object' || Array.isArray(a)) return bad(-32602, 'Invalid arguments');
