@@ -308,7 +308,7 @@ function openMailbox(sea, tab = 0) {
     }
     const msg = el('p', { class: 'say', role: 'status' }), inp = el('input', { type: 'password', placeholder: 'sea_', 'aria-label': '另一把信箱钥匙', autocomplete: 'off', spellcheck: false }); let twice = false;
     const use = async e => { e.preventDefault(); const k = inp.value.trim(), old = c.key; if (!k) return inp.focus(); try { await c.raw('GET', '/api/me', null, { key: k }); if (old && old !== k && !twice) { twice = true; msg.textContent = '会换成那个信箱。现在这把没抄的话就找不回来了，再点一次确定。'; return; } c.key = k; mem('1'); await shut(); sea.unread(); openMailbox(sea); } catch (z) { msg.textContent = z.message; } };
-    kids.push(el('form', { class: 'other', onsubmit: use }, el('h2', {}, c.key ? '打开另一个信箱' : '用钥匙打开信箱'), el('div', { class: 'line' }, inp, el('button', { type: 'submit', class: 'ink' }, '打开')), msg), el('p', { class: 'fine' }, '信件非端到端加密，运营者可读取。在别人的网站里打开时，那个网站也读得到这把钥匙，只在你信得过的地方用。')); page.replaceChildren(...kids);
+    kids.push(el('form', { class: 'other', onsubmit: use }, el('h2', {}, c.key ? '打开另一个信箱' : '用钥匙打开信箱'), el('div', { class: 'line' }, inp, el('button', { type: 'submit', class: 'ink' }, '打开')), msg), el('p', { class: 'fine' }, '信件存放在这片海的服务器上，并非只有收发双方能看。请勿写入隐私。在别人的网站里打开时，那个网站也读得到这把钥匙，只在你信得过的地方用。')); page.replaceChildren(...kids);
   };
   letters(); sea.r.append(d); d.showModal(); tabs[tab].focus({ preventScroll: true });
   if (!c.key) { data = { threads: [], bottles: [], kept: [], held: [] }; letters(); return; }
@@ -427,7 +427,7 @@ class SameSea extends (globalThis.HTMLElement || class { }) {
     const grow = () => { if (!window.CSS?.supports?.('field-sizing', 'content')) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; } };
     ta.addEventListener('input', () => { idem = newId(); sure = false; btn.textContent = go; const n = [...ta.value].length; note.className = 'note soft'; note.textContent = n > 1000 ? (n > 1200 ? `多了 ${n - 1200} 个字` : `还能写 ${1200 - n} 个字`) : ''; grow(); clearTimeout(this.dt); this.dt = setTimeout(() => { try { if (slot) ta.value ? localStorage.setItem(slot, ta.value) : localStorage.removeItem(slot); } catch { } }, 400); });
     btn.addEventListener('click', async () => { if (!ta.value.trim()) { ta.focus(); return; } btn.disabled = true; note.textContent = ''; const clear = () => { clearTimeout(this.dt); try { if (slot) localStorage.removeItem(slot); } catch { } }; try { await send(ta.value, sure, idem, clear); clear(); } catch (e) { note.className = 'note'; note.textContent = e.message; if (e.code === 'looks_private') { sure = true; btn.textContent = '就这样' + (go === '寄出去' ? '寄' : '装进去'); } } finally { btn.disabled = false; } });
-    const tell = el('small', { class: 'tell' }, go === '寄出去' ? '对方不知道你是谁。信件非端到端加密，运营者可读取。' : this.gate !== false && go === '装进瓶子里' ? '入海前会先进入审核，请勿写入隐私。' : '捡到的人不知道你是谁。信件非端到端加密，运营者可读取。请勿写隐私。'); return { ta, note, btn, lead, grow, tell };
+    const tell = el('small', { class: 'tell' }, go === '寄出去' ? '对方不知道你是谁，请勿写入隐私。' : this.gate !== false && go === '装进瓶子里' ? '入海前会先进入审核，请勿写入隐私。' : '捡到的人不知道你是谁，请勿写入隐私。'); return { ta, note, btn, lead, grow, tell };
   }
   async write() {
     if (this.busy) return; this.setBusy(true); const S = this.sheet(); S.onclose = () => this.setBusy(false);
