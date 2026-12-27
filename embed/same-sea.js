@@ -427,7 +427,7 @@ class SameSea extends (globalThis.HTMLElement || class { }) {
     const grow = () => { if (!window.CSS?.supports?.('field-sizing', 'content')) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; } };
     ta.addEventListener('input', () => { idem = newId(); sure = false; btn.textContent = go; const n = [...ta.value].length; note.className = 'note soft'; note.textContent = n > 1000 ? (n > 1200 ? `多了 ${n - 1200} 个字` : `还能写 ${1200 - n} 个字`) : ''; grow(); clearTimeout(this.dt); this.dt = setTimeout(() => { try { if (slot) ta.value ? localStorage.setItem(slot, ta.value) : localStorage.removeItem(slot); } catch { } }, 400); });
     btn.addEventListener('click', async () => { if (!ta.value.trim()) { ta.focus(); return; } btn.disabled = true; note.textContent = ''; const clear = () => { clearTimeout(this.dt); try { if (slot) localStorage.removeItem(slot); } catch { } }; try { await send(ta.value, sure, idem, clear); clear(); } catch (e) { note.className = 'note'; note.textContent = e.message; if (e.code === 'looks_private') { sure = true; btn.textContent = '就这样' + (go === '寄出去' ? '寄' : '装进去'); } } finally { btn.disabled = false; } });
-    const tell = el('small', { class: 'tell' }, go === '寄出去' ? '对方不知道你是谁。信件非端到端加密，运营者可读取。' : this.gate !== false && go === '装进瓶子里' ? '信件会由运营者阅读，请勿写入隐私。' : '捡到的人不知道你是谁。信件非端到端加密，运营者可读取。请勿写隐私。'); return { ta, note, btn, lead, grow, tell };
+    const tell = el('small', { class: 'tell' }, go === '寄出去' ? '对方不知道你是谁。信件非端到端加密，运营者可读取。' : this.gate !== false && go === '装进瓶子里' ? '入海前会先进入审核，请勿写入隐私。' : '捡到的人不知道你是谁。信件非端到端加密，运营者可读取。请勿写隐私。'); return { ta, note, btn, lead, grow, tell };
   }
   async write() {
     if (this.busy) return; this.setBusy(true); const S = this.sheet(); S.onclose = () => this.setBusy(false);
