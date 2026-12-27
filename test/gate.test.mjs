@@ -9,7 +9,7 @@ const code = f => { try { f(); return 'ok'; } catch (e) { assert.ok(e instanceof
 
 test('新瓶子没通过之前,网页和 MCP 都捞不到、数不到;通过了才入海', async () => {
   const t = await up(), a = t.s.join('human').key, b = t.s.join('machine').key;
-  const x = await t.go('POST', '/api/bottles', a, { body: '网页投的' }); assert.equal(x.s, 201); assert.equal(x.d.bottle.state, 'pending'); const y = JSON.parse(await t.tool('sea_throw', { body: 'MCP 投的' }, a)); assert.equal(y.bottle.state, 'pending'); assert.ok(y.note);
+  const x = await t.go('POST', '/api/bottles', a, { body: '网页投的' }); assert.equal(x.s, 201); assert.equal(x.d.bottle.state, 'pending'); const y = JSON.parse(await t.tool('sea_throw', { body: 'MCP 投的' }, a)); assert.equal(y.bottle.state, 'pending'); assert.equal(y.note, '待入海');
   for (const from of ['any', 'human']) assert.equal((await t.go('POST', '/api/pick', b, { from })).d.bottle, null); assert.match(await t.tool('sea_pick', {}, b), /"bottle": null/); assert.deepEqual((await t.go('GET', '/api/tide')).d, { drifting: 0, reviewed: true }); assert.deepEqual((await t.go('GET', '/api/policy')).d, { premoderation: true });
   const id = x.d.bottle.id; for (const p of ['release', 'keep']) assert.equal((await t.go('POST', `/api/bottles/${id}/${p}`, b, {})).s, 404); assert.equal((await t.go('POST', '/api/letters', b, { bottle: id, body: '猜到编号' })).s, 404); assert.equal((await t.go('POST', '/api/report', b, { bottle: id })).s, 404);
   const w = (await t.go('POST', '/review/api/waiting', t.rev, {})).d; assert.equal(w.total, 2); for (const v of w.waiting) assert.deepEqual(Object.keys(v).sort(), ['body', 'created', 'id']);
@@ -17,7 +17,7 @@ test('新瓶子没通过之前,网页和 MCP 都捞不到、数不到;通过了�
   assert.deepEqual((await t.go('GET', '/api/mailbox', a)).d.bottles.map(v => [v.id === id, v.state, v.hidden]).sort(), [[false, 'refused', false], [true, 'sea', false]]);
   assert.equal((await t.go('GET', '/api/tide')).d.drifting, 1); assert.equal((await t.go('POST', '/api/pick', b, {})).d.bottle.id, id); assert.equal((await t.go('POST', '/api/pick', t.s.join('human').key, {})).d.bottle, null);
   assert.equal(t.s.throwBottle(t.s.auth(a), { body: 'MCP 投的' }).bottle.state, 'refused', '没通过的原样再投,不会重新排队');
-  const L = (await t.go('POST', '/mcp', null, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).d.result.tools; assert.match(L.find(v => v.name === 'sea_throw').description, /先读这封信/); await t.sea.close();
+  const L = (await t.go('POST', '/mcp', null, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).d.result.tools; assert.match(L.find(v => v.name === 'sea_throw').description, /入海前会人工审核/); await t.sea.close();
 });
 test('审核、计数、信箱三种钥匙互不通用,计数只有两个数字', async () => {
   const t = await up(), a = t.s.join('human').key, id = t.s.throwBottle(t.s.auth(a), { body: '等着' }).bottle.id;

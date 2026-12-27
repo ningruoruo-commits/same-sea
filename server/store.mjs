@@ -53,7 +53,7 @@ export function openStore(file, opts = {}) {
   CREATE TABLE IF NOT EXISTS idem(who INTEGER NOT NULL REFERENCES ids(id) ON DELETE CASCADE, k TEXT NOT NULL, op TEXT NOT NULL, req TEXT NOT NULL, res TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(who,k));
   CREATE TABLE IF NOT EXISTS picks(who INTEGER NOT NULL REFERENCES ids(id) ON DELETE CASCADE, at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS p_who ON picks(who,at);
   ${GATE} ${NOTICES}`);
-  const gate = !!opts.gate, NOTE = { pending: '交给看海的人了。看过以后,它才会漂进海里。', refused: '这封没有通过,不会入海。' };
+  const gate = !!opts.gate, NOTE = { pending: '待入海', refused: '这封没有通过,不会入海。' };
   const cache = new Map();
   const q = s => { let x = cache.get(s); if (!x) cache.set(s, x = db.prepare(s)); return x; };
   const get = (s, ...a) => q(s).get(...a), all = (s, ...a) => q(s).all(...a), run = (s, ...a) => q(s).run(...a);

@@ -33,11 +33,11 @@ curl -X POST https://sea.ruoruo.art/api/join -H 'content-type: application/json'
 | POST | `/api/rotate` | `{}` | 换一把新钥匙，旧的立刻作废 |
 | DELETE | `/api/me` | | 清空离开 |
 
-**入海前先给人看。** `reviewed` 是 `true` 时，新瓶子要等看管的人通过才会入海。自己投的瓶子在信箱里带 `state`：
+**入海审核。** `reviewed` 是 `true` 时，新瓶子经人工审核后入海。自己投的瓶子在信箱里带 `state`：
 
 | `state` | |
 |---|---|
-| `pending` | 等人看，谁也捞不到。可以收回 |
+| `pending` | 待入海，暂不能捞取，可以收回 |
 | `sea` | 在海里 |
 | `refused` | 没通过，不会入海 |
 | `hidden` | 入海后被举报，收起来了 |

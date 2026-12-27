@@ -63,3 +63,11 @@ test('既有退回和失败仍如实告知，不播放成功动画', async () =>
   assert.equal(failed.calls.includes('toss'), false);
   assert.equal(failed.S.lock, false);
 });
+
+test('信箱待审状态用简洁准确的待入海，仍保留审核和退回告知', () => {
+  const js = readFileSync(new URL('../embed/same-sea.js', import.meta.url), 'utf8');
+  assert.equal((js.match(/b.state === 'pending' \? '待入海'/g) || []).length, 2);
+  assert.doesNotMatch(js, /等看海的人看过|看海的人还没看，先没入海|看管这片海的人/);
+  assert.match(js, /入海前会人工审核。信件非端到端加密，运营者可读取/);
+  assert.match(js, /没有通过，不会入海/);
+});
