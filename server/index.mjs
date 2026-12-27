@@ -96,6 +96,8 @@ export function createSea({ dbFile = ':memory:', trustProxy = false, unlisted = 
         if (req.method !== 'POST') throw new SeaError(404, 'not_found', '没有这个地方。');
         let who; try { who = desk.auth(ctx.key); } catch (e) { over(tries.hit(ctx.ip)); throw e; }
         const b = obj(await readJson(req)), act = path.slice(12);
+        if (act === 'dashboard') return send(res, 200, desk.dashboard(b)); if (act === 'detail') return send(res, 200, desk.detail(who,b));
+        if (act === 'notify-refused') return send(res,200,desk.notifyRefused(who,b)); if (act === 'report-history') return send(res,200,desk.reportHistory(who,b));
         if (act === 'waiting') return send(res, 200, desk.waiting()); if (act === 'judge') return send(res, 200, desk.judge(who, b));
         if (act === 'queue') return send(res, 200, desk.queue()); if (act === 'open') return send(res, 200, desk.open(who, b)); if (act === 'decide') return send(res, 200, desk.decide(who, b)); throw new SeaError(404, 'not_found', '没有这个地方。');
       }
