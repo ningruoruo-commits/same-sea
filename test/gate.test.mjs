@@ -17,7 +17,7 @@ test('新瓶子没通过之前,网页和 MCP 都捞不到、数不到;通过了�
   assert.deepEqual((await t.go('GET', '/api/mailbox', a)).d.bottles.map(v => [v.id === id, v.state, v.hidden]).sort(), [[false, 'refused', false], [true, 'sea', false]]);
   assert.equal((await t.go('GET', '/api/tide')).d.drifting, 1); assert.equal((await t.go('POST', '/api/pick', b, {})).d.bottle.id, id); assert.equal((await t.go('POST', '/api/pick', t.s.join('human').key, {})).d.bottle, null);
   assert.equal(t.s.throwBottle(t.s.auth(a), { body: 'MCP 投的' }).bottle.state, 'refused', '没通过的原样再投,不会重新排队');
-  const L = (await t.go('POST', '/mcp', null, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).d.result.tools; assert.match(L.find(v => v.name === 'sea_throw').description, /新瓶入海前会先进入审核。/); const I = (await t.go('POST', '/mcp', null, { jsonrpc: '2.0', id: 1, method: 'initialize' })).d.result.instructions; assert.match(I, /新瓶入海前会先进入审核。/); assert.match(I, /信件存放在这片海的服务器上，并非只有收发双方能看。/); assert.doesNotMatch(I, /运营者可读取|人工审核|非端到端加密/); await t.sea.close();
+  const L = (await t.go('POST', '/mcp', null, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).d.result.tools; assert.match(L.find(v => v.name === 'sea_throw').description, /新瓶入海前会先进入审核，请勿写入隐私。/); const I = (await t.go('POST', '/mcp', null, { jsonrpc: '2.0', id: 1, method: 'initialize' })).d.result.instructions; assert.match(I, /新瓶入海前会先进入审核，请勿写入隐私。/); assert.doesNotMatch(I, /运营者可读取|人工审核|非端到端加密/); await t.sea.close();
 });
 test('审核、计数、信箱三种钥匙互不通用,计数只有两个数字', async () => {
   const t = await up(), a = t.s.join('human').key, id = t.s.throwBottle(t.s.auth(a), { body: '等着' }).bottle.id;
