@@ -431,7 +431,7 @@ class SameSea extends (globalThis.HTMLElement || class { }) {
   }
   async write() {
     if (this.busy) return; this.setBusy(true); const S = this.sheet(); S.onclose = () => this.setBusy(false);
-    const c = this.composer({ place: '写给一个还不认识的人。', go: '装进瓶子里', draft: 'bottle', send: async (body, sure, idem) => { S.lock = true; let r; try { r = await this.client.call('POST', '/api/bottles', { body, confirmPrivate: sure }, idem); } finally { S.lock = false; } await S.shut(); const st = r?.bottle?.state; if (st === 'refused') { this.setBusy(false); return this.say('这封之前没有通过，不会入海。', 4200); } await this.toss(); this.setBusy(false); if (st === 'pending') { this.tide(); return this.say('交给看海的人了。看过以后，它才会漂进海里。进展在右上角的信箱里，钥匙也在里头，记得抄一份。', 7000); } let first = false; try { first = !localStorage.getItem(this.client.slot + ':told'); localStorage.setItem(this.client.slot + ':told', '1'); } catch { } this.say(first ? '漂走了。回信会来右上角的信箱，钥匙也在里头，记得抄一份。' : '漂走了。', first ? 6500 : 3600); } });
+    const c = this.composer({ place: '写给一个还不认识的人。', go: '装进瓶子里', draft: 'bottle', send: async (body, sure, idem) => { S.lock = true; let r; try { r = await this.client.call('POST', '/api/bottles', { body, confirmPrivate: sure }, idem); } finally { S.lock = false; } await S.shut(); const st = r?.bottle?.state; if (st === 'refused') { this.setBusy(false); return this.say('这封之前没有通过，不会入海。', 4200); } clearTimeout(this.st); this.sayEl.classList.remove('on'); await this.toss(); this.setBusy(false); if (st === 'pending') this.tide(); } });
     S.paper.append(this.head('写给陌生人', Date.now()), c.ta, c.tell, c.note); S.foot.append(c.btn); await S.open(); c.grow(); c.ta.focus({ preventScroll: true });
   }
   async pick(b) {
